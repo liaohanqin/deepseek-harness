@@ -616,18 +616,18 @@ describe('automation-only ACP bridge', () => {
     harness = await makeBridgeHarness()
     await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     const persistence = harness.ctx.get('sessionPersistence')!
-    const current = { version: SESSION_FORMAT_VERSION, id: SessionId('current'), createdAt: 7, isSeeded: false, cwd: '/tmp/current' } satisfies SessionHeader
-    const predecessor = { version: SESSION_FORMAT_VERSION, id: SessionId('predecessor'), createdAt: 6, isSeeded: false, cwd: '/tmp/predecessor' } satisfies SessionHeader
-    const uncached = { version: SESSION_FORMAT_VERSION, id: SessionId('uncached'), createdAt: 5, isSeeded: false, cwd: '/tmp/uncached' } satisfies SessionHeader
+    const current = { version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('current'), createdAt: 7, isSeeded: false, cwd: '/tmp/current' } satisfies SessionHeader
+    const predecessor = { version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('predecessor'), createdAt: 6, isSeeded: false, cwd: '/tmp/predecessor' } satisfies SessionHeader
+    const uncached = { version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('uncached'), createdAt: 5, isSeeded: false, cwd: '/tmp/uncached' } satisfies SessionHeader
     vi.spyOn(persistence, 'list').mockResolvedValue([current, predecessor, uncached].map(snapshotOf))
     // `cachedSnapshot` serves a record bound to the header's current lifecycle;
     // `cachedPredecessorTitle` serves one from a predecessor lifecycle. They are
     // mutually exclusive, so the listing must try both to cover either Session.
     const cache = {
-      cachedSnapshot: (header: SessionHeader) => header.id === SessionId('current')
+      cachedSnapshot: (header: SessionHeader) => header.id === brandString<SessionId>('current')
         ? { asOfSeq: 1, values: { title: 'current title' } }
         : undefined,
-      cachedPredecessorTitle: (header: SessionHeader) => header.id === SessionId('predecessor')
+      cachedPredecessorTitle: (header: SessionHeader) => header.id === brandString<SessionId>('predecessor')
         ? { asOfSeq: 1, values: { title: 'predecessor title' } }
         : undefined,
     }
@@ -690,7 +690,7 @@ describe('automation-only ACP bridge', () => {
     await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     const persistence = harness.ctx.get('sessionPersistence')!
     vi.spyOn(persistence, 'list').mockResolvedValue([
-      snapshotOf({ version: SESSION_FORMAT_VERSION, id: SessionId('blank'), createdAt: 5, isSeeded: false, cwd: '/tmp/blank' }),
+      snapshotOf({ version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('blank'), createdAt: 5, isSeeded: false, cwd: '/tmp/blank' }),
     ])
     const cache = {
       cachedSnapshot: () => ({ asOfSeq: 1, values: { title: '' } }),
