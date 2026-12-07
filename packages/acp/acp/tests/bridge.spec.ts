@@ -323,29 +323,22 @@ describe('automation-only ACP bridge', () => {
   })
 
   it('rejects a fork of a subagent-origin session', async () => {
-    harness = await makeBridgeHarness()
+    harness = await makeBridgeHarness({ script: [textResponse('answer')] })
     await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
-    const subagent = {
-      version: SESSION_FORMAT_VERSION,
-      id: brandString<SessionId>('subagent-source'),
-      createdAt: 5,
-      isSeeded: false,
-      cwd: process.cwd(),
-      origin: 'subagent',
-    } satisfies SessionHeader
-    // The observation, not the listing, is what the fork authorizes against.
-    vi.spyOn(harness.ctx.sessionQuery, 'observeSession').mockResolvedValue({
-      source: 'prepared',
-      header: subagent,
-      inheritedEventCount: SessionLogOffset(0),
-      events: [],
-      cursor: SessionSeq(0),
-      retain: () => { throw new Error('not retained in this test') },
-      [Symbol.dispose]: () => {},
+    const created = await harness.client.newSession({ cwd: process.cwd(), mcpServers: [] })
+    await harness.client.prompt({ sessionId: created.sessionId, prompt: [{ type: 'text', text: 'answer' }] })
+    await harness.client.closeSession({ sessionId: created.sessionId })
+    // The observation, not the listing, is what the fork authorizes against,
+    // so only its header decides the subagent origin here.
+    const observe = harness.ctx.sessionQuery.observeSession.bind(harness.ctx.sessionQuery)
+    vi.spyOn(harness.ctx.sessionQuery, 'observeSession').mockImplementation(async (id, opts) => {
+      const observed = await observe(id, opts)
+      const header = { ...observed.header, origin: 'subagent' } satisfies SessionHeader
+      return Object.assign(Object.create(observed) as typeof observed, { header })
     })
 
     await expect(harness.client.forkSession({
-      sessionId: subagent.id,
+      sessionId: created.sessionId,
       cwd: process.cwd(),
       mcpServers: [],
     })).rejects.toThrow(/not forkable/i)
