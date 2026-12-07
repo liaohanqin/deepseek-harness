@@ -49,8 +49,7 @@ import {
   type SessionNotification,
   type Stream,
 } from '@agentclientprotocol/sdk'
-import { SessionLogOffset, type SessionHeader, type SessionId } from '@deepseek-ai/dsh-session'
-import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
+import { buildForkSeed, SessionLogOffset, type SessionHeader, type SessionId } from '@deepseek-ai/dsh-session'
 // Side-effect type import: declaration-merges the `commands/change` event observed below.
 import type {} from '@deepseek-ai/dsh-commands/types'
 import type {} from '@deepseek-ai/dsh-session-persistence'
