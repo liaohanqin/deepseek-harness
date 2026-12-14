@@ -14,7 +14,7 @@ Each package entry labels its data with three identifiers: `inject` lists the se
 
 ## `@deepseek-ai/dsh-acp`
 
-- `inject`: `agents` · `llm` · `sessionPersistence` · `sessions`
+- `inject`: `agents` · `llm` · `sessionPersistence` · `sessionProjections` · `sessions`
 - `refs`: `Stream` (`@agentclientprotocol/sdk`)
 - `source`: [`packages/acp/acp/src/index.ts`](../packages/acp/acp/src/index.ts)
 
