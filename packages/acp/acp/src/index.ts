@@ -56,9 +56,8 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
 // Side-effect type import: declaration-merges the approval waterfall answered below.
 import type {} from '@deepseek-ai/dsh-user-approval'
-// Side-effect type import: declaration-merges the optional `sessionProjectionCache`
-// service and the `title` projection key the listing reads a hint from.
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
+// Side-effect type import: declaration-merges the `title` and
+// `sessionListMetadata` projection keys the listing reads hints from.
 import type {} from '@deepseek-ai/dsh-session-title'
 import { supportsAcpImagePrompts } from './content.ts'
 import { AcpMcpConfigError } from './mcp.ts'
@@ -91,7 +90,7 @@ const DEFAULT_SESSION_LIST_PAGE_SIZE = 100
 
 export const name = 'acp'
 /** Core services required by the standard automation controls. */
-export const inject = ['agents', 'llm', 'sessionPersistence', 'sessions']
+export const inject = ['agents', 'llm', 'sessionPersistence', 'sessionProjections', 'sessions']
 
 /** Preserve invalid-parameter detail in the SDK wire error message. */
 function invalidParams(detail: string): RequestError {
@@ -130,6 +129,7 @@ export function apply(ctx: Context, config: AcpConfig): void {
   // ACP handlers execute outside this plugin's injection scope, so capture the
   // injected service during apply rather than reading it lazily in a callback.
   const persistence = ctx.sessionPersistence
+  const projections = ctx.sessionProjections
   const logger = ctx.logger
   const sessionListPageSize = resolveSessionListPageSize(config.sessionListPageSize)
   const sessions = new Map<SessionId, AcpSession>()
@@ -141,20 +141,18 @@ export function apply(ctx: Context, config: AcpConfig): void {
    * Read one listed Session's zero-I/O projection hints: its title and the time
    * of its latest human prompt.
    *
-   * Both cached faces are tried for the title because they are mutually
-   * exclusive: a checkpoint bound to the header's current lifecycle is served
-   * by `cachedSnapshot`, while one from a predecessor lifecycle (the log moved
-   * on to a newer format since) is served only by `cachedPredecessorTitle`.
-   * `sessionListMetadata` comes only from `cachedSnapshot`, because a
-   * predecessor record exposes the title alone.
+   * A record bound to the header's lifecycle serves both. A predecessor
+   * lifecycle (the log moved on to a newer format since) serves the title
+   * alone, so the lower-version read repeats the title selection without the
+   * listing metadata it cannot vouch for.
    * @param header - authoritative header of the listed Session.
-   * @returns the cached hints; both stay `undefined` when this deployment has
-   *   no projection cache or holds no usable record for the Session.
+   * @returns the cached hints; both stay `undefined` when this deployment
+   *   holds no usable record for the Session.
    */
   const cachedSessionHints = (header: SessionHeader): { title?: string; lastPromptAt?: number } => {
-    const cache = ctx.get('sessionProjectionCache')
-    const current = cache?.cachedSnapshot(header, ['title', 'sessionListMetadata'])
-    const title = current?.values.title ?? cache?.cachedPredecessorTitle(header)?.values.title
+    const current = projections.getProjectionsFromCache(header, ['title', 'sessionListMetadata'])
+      ?? projections.getProjectionsFromCache(header, ['title'], { acceptLowerFormatVersion: true })
+    const title = current?.values.title
     const lastPromptAt = current?.values.sessionListMetadata?.lastPromptAt
     return {
       ...typeof title === 'string' && title.length > 0 ? { title } : {},
