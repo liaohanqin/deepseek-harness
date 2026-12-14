@@ -621,11 +621,13 @@ describe('automation-only ACP bridge', () => {
       header: SessionHeader,
       _keys?: readonly string[],
       options?: { readonly acceptLowerFormatVersion?: boolean },
-    ) => header.id === brandString<SessionId>('current')
-      ? { asOfSeq: 1, values: { title: 'current title' } }
-      : options?.acceptLowerFormatVersion === true && header.id === brandString<SessionId>('predecessor')
-        ? { asOfSeq: 1, values: { title: 'predecessor title' } }
-        : undefined) as never)
+    ) => {
+      if (header.id === brandString<SessionId>('current')) return { asOfSeq: 1, values: { title: 'current title' } }
+      if (options?.acceptLowerFormatVersion === true && header.id === brandString<SessionId>('predecessor')) {
+        return { asOfSeq: 1, values: { title: 'predecessor title' } }
+      }
+      return undefined
+    }) as never)
 
     await expect(harness.client.listSessions({})).resolves.toEqual({
       sessions: [

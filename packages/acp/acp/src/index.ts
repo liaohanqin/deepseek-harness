@@ -53,7 +53,7 @@ import { buildForkSeed, SessionLogOffset, type SessionHeader, type SessionId } f
 // Side-effect type import: declaration-merges the `commands/change` event observed below.
 import type {} from '@deepseek-ai/dsh-commands/types'
 import type {} from '@deepseek-ai/dsh-session-persistence'
-import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
+import type { SessionObservation, SessionQueryErrorCode } from '@deepseek-ai/dsh-session-query'
 // Side-effect type import: declaration-merges the approval waterfall answered below.
 import type {} from '@deepseek-ai/dsh-user-approval'
 // Side-effect type import: declaration-merges the `title` and
@@ -91,6 +91,22 @@ const DEFAULT_SESSION_LIST_PAGE_SIZE = 100
 export const name = 'acp'
 /** Core services required by the standard automation controls. */
 export const inject = ['agents', 'llm', 'sessionPersistence', 'sessionProjections', 'sessions']
+
+/**
+ * Whether a thrown value is the optional session-query service's own failure.
+ *
+ * `dsh-session-query` stays an optional peer so a composition without it loads
+ * and reports an unbacked `session/fork` at the call, which forbids a value
+ * import for `instanceof`. Every `SessionQueryErrorCode` carries this prefix,
+ * so the code alone identifies the failure without loading the package.
+ * @param error - the value caught from `observeSession`.
+ * @returns whether the value carries a session-query error code.
+ */
+function isSessionQueryError(error: unknown): error is { code: SessionQueryErrorCode } {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false
+  const { code } = error
+  return typeof code === 'string' && code.startsWith('SESSION_QUERY_')
+}
 
 /** Preserve invalid-parameter detail in the SDK wire error message. */
 function invalidParams(detail: string): RequestError {
@@ -338,7 +354,7 @@ export function apply(ctx: Context, config: AcpConfig): void {
       try {
         observation = await sessionQuery.observeSession(sourceId, { signal })
       } catch (error: unknown) {
-        if (error instanceof SessionQueryError) {
+        if (isSessionQueryError(error)) {
           throw invalidParams(`session is not forkable: ${sourceId}`)
         }
         /* v8 ignore next -- the query service reports read failures as SessionQueryError only. */
@@ -351,11 +367,12 @@ export function apply(ctx: Context, config: AcpConfig): void {
       if (!await sameDirectory(source.header.cwd, params.cwd)) {
         throw invalidParams(`session cwd does not match: ${params.cwd}`)
       }
-      const boundary = latestCompletedPrefixBoundary(source.events)
+      const events = await source.data.readEvents()
+      const boundary = latestCompletedPrefixBoundary(events)
       if (boundary === undefined) {
         throw invalidParams(`session "${sourceId}" has no completed turn to fork from`)
       }
-      const seed = buildForkSeed(source.events, boundary)
+      const seed = buildForkSeed(events, boundary)
       // A cold read may append in-memory repairs past the stored log, so the
       // shared prefix must stop at what the backend actually persisted.
       const endSeq = SessionLogOffset(Math.min(boundary + 1, source.persistedEventCount ?? boundary + 1))
