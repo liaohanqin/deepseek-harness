@@ -614,18 +614,18 @@ describe('automation-only ACP bridge', () => {
     const predecessor = { version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('predecessor'), createdAt: 6, isSeeded: false, cwd: '/tmp/predecessor' } satisfies SessionHeader
     const uncached = { version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('uncached'), createdAt: 5, isSeeded: false, cwd: '/tmp/uncached' } satisfies SessionHeader
     vi.spyOn(persistence, 'list').mockResolvedValue([current, predecessor, uncached].map(snapshotOf))
-    // `cachedSnapshot` serves a record bound to the header's current lifecycle;
-    // `cachedPredecessorTitle` serves one from a predecessor lifecycle. They are
-    // mutually exclusive, so the listing must try both to cover either Session.
-    const cache = {
-      cachedSnapshot: (header: SessionHeader) => header.id === brandString<SessionId>('current')
-        ? { asOfSeq: 1, values: { title: 'current title' } }
-        : undefined,
-      cachedPredecessorTitle: (header: SessionHeader) => header.id === brandString<SessionId>('predecessor')
+    // A record bound to the header's lifecycle serves every selected key; a
+    // predecessor record serves the title alone, so `acceptLowerFormatVersion`
+    // is what covers the second Session.
+    vi.spyOn(harness.ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation(((
+      header: SessionHeader,
+      _keys?: readonly string[],
+      options?: { readonly acceptLowerFormatVersion?: boolean },
+    ) => header.id === brandString<SessionId>('current')
+      ? { asOfSeq: 1, values: { title: 'current title' } }
+      : options?.acceptLowerFormatVersion === true && header.id === brandString<SessionId>('predecessor')
         ? { asOfSeq: 1, values: { title: 'predecessor title' } }
-        : undefined,
-    }
-    vi.spyOn(harness.ctx, 'get').mockImplementation(((name: string) => name === 'sessionProjectionCache' ? cache : undefined) as never)
+        : undefined) as never)
 
     await expect(harness.client.listSessions({})).resolves.toEqual({
       sessions: [
@@ -644,13 +644,9 @@ describe('automation-only ACP bridge', () => {
     const old = { version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('old'), createdAt: 5, isSeeded: false, cwd: '/tmp/old' } satisfies SessionHeader
     const fresh = { version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('fresh'), createdAt: 9, isSeeded: false, cwd: '/tmp/fresh' } satisfies SessionHeader
     vi.spyOn(persistence, 'list').mockResolvedValue([old, fresh].map(snapshotOf))
-    const cache = {
-      cachedSnapshot: (header: SessionHeader) => header.id === brandString<SessionId>('old')
-        ? { asOfSeq: 1, values: { sessionListMetadata: { blank: false, lastPromptAt: 1000 } } }
-        : { asOfSeq: 1, values: { sessionListMetadata: { blank: false, lastPromptAt: 2000 } } },
-      cachedPredecessorTitle: () => undefined,
-    }
-    vi.spyOn(harness.ctx, 'get').mockImplementation(((name: string) => name === 'sessionProjectionCache' ? cache : undefined) as never)
+    vi.spyOn(harness.ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation(((
+      header: SessionHeader,
+    ) => ({ asOfSeq: 1, values: { sessionListMetadata: { blank: false, lastPromptAt: header.id === brandString<SessionId>('old') ? 1000 : 2000 } } })) as never)
 
     await expect(harness.client.listSessions({})).resolves.toEqual({
       sessions: [
@@ -668,11 +664,8 @@ describe('automation-only ACP bridge', () => {
     vi.spyOn(persistence, 'list').mockResolvedValue([
       snapshotOf({ version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('quiet'), createdAt: 7, isSeeded: false, cwd: '/tmp/quiet' }),
     ])
-    const cache = {
-      cachedSnapshot: () => ({ asOfSeq: 1, values: { sessionListMetadata: { blank: true, lastPromptAt: null } } }),
-      cachedPredecessorTitle: () => undefined,
-    }
-    vi.spyOn(harness.ctx, 'get').mockImplementation(((name: string) => name === 'sessionProjectionCache' ? cache : undefined) as never)
+    vi.spyOn(harness.ctx.sessionProjections, 'getProjectionsFromCache')
+      .mockImplementation((() => ({ asOfSeq: 1, values: { sessionListMetadata: { blank: true, lastPromptAt: null } } })) as never)
 
     await expect(harness.client.listSessions({})).resolves.toEqual({
       sessions: [{ sessionId: 'quiet', cwd: '/tmp/quiet', updatedAt: '1970-01-01T00:00:00.007Z' }],
@@ -686,11 +679,8 @@ describe('automation-only ACP bridge', () => {
     vi.spyOn(persistence, 'list').mockResolvedValue([
       snapshotOf({ version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('blank'), createdAt: 5, isSeeded: false, cwd: '/tmp/blank' }),
     ])
-    const cache = {
-      cachedSnapshot: () => ({ asOfSeq: 1, values: { title: '' } }),
-      cachedPredecessorTitle: () => undefined,
-    }
-    vi.spyOn(harness.ctx, 'get').mockImplementation(((name: string) => name === 'sessionProjectionCache' ? cache : undefined) as never)
+    vi.spyOn(harness.ctx.sessionProjections, 'getProjectionsFromCache')
+      .mockImplementation((() => ({ asOfSeq: 1, values: { title: '' } })) as never)
 
     await expect(harness.client.listSessions({})).resolves.toEqual({
       sessions: [{ sessionId: 'blank', cwd: '/tmp/blank', updatedAt: '1970-01-01T00:00:00.005Z' }],
@@ -706,18 +696,16 @@ describe('automation-only ACP bridge', () => {
       snapshotOf({ version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('young'), createdAt: 9, isSeeded: false, cwd: '/tmp/young' }),
       snapshotOf({ version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('active'), createdAt: 5, isSeeded: false, cwd: '/tmp/active' }),
     ])
-    const cache = {
-      cachedSnapshot: (header: SessionHeader) => ({
-        asOfSeq: 1,
-        values: {
-          sessionListMetadata: header.id === brandString<SessionId>('active')
-            ? { blank: false, lastPromptAt: 5000 }
-            : { blank: false, lastPromptAt: 1000 },
-        },
-      }),
-      cachedPredecessorTitle: () => undefined,
-    }
-    vi.spyOn(harness.ctx, 'get').mockImplementation(((name: string) => name === 'sessionProjectionCache' ? cache : undefined) as never)
+    vi.spyOn(harness.ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation(((
+      header: SessionHeader,
+    ) => ({
+      asOfSeq: 1,
+      values: {
+        sessionListMetadata: header.id === brandString<SessionId>('active')
+          ? { blank: false, lastPromptAt: 5000 }
+          : { blank: false, lastPromptAt: 1000 },
+      },
+    })) as never)
 
     const firstPage = await harness.client.listSessions({})
     expect(firstPage.sessions.map(item => item.sessionId)).toEqual(['active'])
