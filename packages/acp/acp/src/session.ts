@@ -15,7 +15,8 @@ import {
 import type { Agent, AgentHandle, AgentOptions, AgentStatus } from '@deepseek-ai/dsh-agent'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, errorChain, type UserMessage } from '@deepseek-ai/dsh-llm'
-import { type Session, type SessionEvent, type SessionId, type SessionLogOffset, type TurnEndReason } from '@deepseek-ai/dsh-session'
+import { type Session, type SessionEvent, type SessionId, type TurnEndReason } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
 // Side-effect type import: declaration-merges the `workingDirectory` service read below.
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { AcpContentError, admitAcpPrompt } from './content.ts'
@@ -90,12 +91,8 @@ export interface ResumeAcpSessionOptions extends AcpSessionBuildOptions {
 /** Forked ACP session construction inputs: a child over an exact inherited prefix. */
 export interface ForkAcpSessionOptions extends AcpSessionBuildOptions {
   sessionId: SessionId
-  /** Contiguous inherited events plus synthetic closers, from `buildForkSeed`. */
-  seed: readonly SessionEvent[]
-  /** Length of the source prefix inside {@link seed}, excluding synthetic closers. */
-  inheritedEventCount: SessionLogOffset
-  /** Source Session and exclusive prefix length the child shares. */
-  parentSource: { sessionId: SessionId; endSeq: SessionLogOffset }
+  /** Writable child data whose log inherits the source prefix through the resolved cut. */
+  data: SessionData
 }
 
 /**
@@ -246,20 +243,13 @@ export class AcpSession {
    * The child keeps the source's transcript as a seeded prefix and shares that
    * prefix with the source at the persistence layer. It records no header
    * lineage, so an ordinary fork stays independent of its source; the caller
-   * supplies the seed and its exact cut.
+   * supplies the child data forked at its exact cut.
    * @param ctx - ACP plugin context with Agent, LLM, and persistence services.
-   * @param options - child identity, inherited seed, workspace, route, MCP, and notifier.
+   * @param options - child identity, forked data, workspace, route, MCP, and notifier.
    * @returns the fully composed per-session module.
    */
   static async fork(ctx: Context, options: ForkAcpSessionOptions): Promise<AcpSession> {
-    // The header records the canonical spelling of the workspace; see SessionHeader.cwd.
-    const cwd = await canonicalWorkspace(ctx, options)
-    const handle = await ctx.agents.create({
-      sessionId: options.sessionId,
-      seed: options.seed,
-      parentSource: options.parentSource,
-      inheritedEventCount: options.inheritedEventCount,
-      meta: { cwd, isSeeded: true },
+    const handle = await ctx.agents.createFromData(options.data, {
       agentOptions: options.agentOptions,
       signal: options.signal,
       setup: agentCtx => composeAgent(agentCtx, options),

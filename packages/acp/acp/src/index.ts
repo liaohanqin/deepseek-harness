@@ -49,7 +49,7 @@ import {
   type SessionNotification,
   type Stream,
 } from '@agentclientprotocol/sdk'
-import { buildForkSeed, SessionLogOffset, type SessionHeader, type SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 // Side-effect type import: declaration-merges the `commands/change` event observed below.
 import type {} from '@deepseek-ai/dsh-commands/types'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -372,18 +372,15 @@ export function apply(ctx: Context, config: AcpConfig): void {
       if (boundary === undefined) {
         throw invalidParams(`session "${sourceId}" has no completed turn to fork from`)
       }
-      const seed = buildForkSeed(events, boundary)
-      // A cold read may append in-memory repairs past the stored log, so the
-      // shared prefix must stop at what the backend actually persisted.
-      const endSeq = SessionLogOffset(Math.min(boundary + 1, source.persistedEventCount ?? boundary + 1))
       const sessionId = brandString<SessionId>(randomUUID())
       const configOptions = await activate(sessionId, async () => {
+        // A cold read may append in-memory repairs past the stored log, so the
+        // fork point must stop at what the backend actually persisted.
+        const data = await source.data.fork(sessionId, { at: boundary, signal })
         try {
           return await AcpSession.fork(ctx, {
             sessionId,
-            seed,
-            inheritedEventCount: SessionLogOffset(boundary + 1),
-            parentSource: { sessionId: sourceId, endSeq },
+            data,
             cwd: params.cwd,
             mcpServers: params.mcpServers ?? [],
             agentOptions: agentOptions(config),

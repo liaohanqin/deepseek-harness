@@ -387,7 +387,7 @@ describe('automation-only ACP bridge', () => {
     const created = await harness.client.newSession({ cwd: process.cwd(), mcpServers: [] })
     await harness.client.prompt({ sessionId: created.sessionId, prompt: [{ type: 'text', text: 'answer' }] })
     await harness.client.closeSession({ sessionId: created.sessionId })
-    vi.spyOn(harness.ctx.agents, 'create').mockRejectedValueOnce(new Error('composition exploded'))
+    vi.spyOn(harness.ctx.agents, 'createFromData').mockRejectedValueOnce(new Error('composition exploded'))
 
     await expect(harness.client.forkSession({
       sessionId: created.sessionId,
